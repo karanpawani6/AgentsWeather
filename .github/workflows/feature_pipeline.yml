@@ -2,7 +2,7 @@ name: Hourly feature pipeline
 
 on:
   schedule:
-    - cron: "17 * * * *"      # every hour, at minute 17
+      - cron: "7,27,47 * * * *" # 3 chances an hour, because GitHub skips some
   workflow_dispatch:          # adds a "Run workflow" button for manual runs
 
 permissions:
