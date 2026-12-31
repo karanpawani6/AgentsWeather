@@ -1,0 +1,7 @@
+metric,MAE,RMSE,R2
+aqi,12.76,18.89,0.75
+temperature,0.94,1.28,0.93
+precipitation,0.0,0.05,-0.98
+humidity,9.89,14.67,0.62
+uv_index,0.09,0.28,0.98
+wind_speed,0.67,0.88,0.18
