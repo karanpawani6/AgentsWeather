@@ -1,0 +1,5 @@
+-r requirements.txt
+scikit-learn==1.10.0
+statsmodels==0.15.0
+torch==2.16.0
+joblib==1.6.0

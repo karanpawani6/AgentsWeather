@@ -46,18 +46,29 @@ def tidy(forecast):
     """Keep every forecast possible in real life."""
     forecast = forecast.copy()
     for column in ("aqi", "precipitation", "humidity", "uv_index", "wind_speed"):
-        forecast[column] = forecast[column].clip(lower=0)
-    forecast["humidity"] = forecast["humidity"].clip(upper=100)
-    forecast["is_rain"] = forecast["is_rain"].clip(0, 1)
+        if column in forecast:
+            forecast[column] = forecast[column].clip(lower=0)
+    if "humidity" in forecast:
+        forecast["humidity"] = forecast["humidity"].clip(upper=100)
+    if "is_rain" in forecast:
+        forecast["is_rain"] = forecast["is_rain"].clip(0, 1)
     return forecast
 
 
 class ClassicModel:
     """Ridge or Random Forest: one small model for each output."""
 
-    def __init__(self, kind):
+    def __init__(self, kind, outputs=OUTPUTS):
         self.kind = kind
+        self.outputs = list(outputs)
         self.parts = {}
+
+    def only(self, outputs):
+        """A smaller copy that keeps just the outputs we need."""
+        small = ClassicModel(self.kind, outputs)
+        small.features = self.features
+        small.parts = {o: self.parts[o] for o in outputs}
+        return small
 
     def _new(self, output):
         if self.kind == "Ridge":
@@ -72,7 +83,7 @@ class ClassicModel:
     def fit(self, data):
         self.features = feature_names(data)
         rows = data.dropna(subset=self.features + [f"target_{o}" for o in OUTPUTS])
-        for output in OUTPUTS:
+        for output in self.outputs:
             answer = rows[f"target_{output}"]
             if output == "is_rain":
                 answer = answer.astype(int)
@@ -95,8 +106,14 @@ class ClassicModel:
 class SarimaxModel:
     """SARIMAX: follows each value's own recent past, plus daily and yearly cycles."""
 
-    def __init__(self):
+    def __init__(self, outputs=OUTPUTS):
+        self.outputs = list(outputs)
         self.settings = {}
+
+    def only(self, outputs):
+        small = SarimaxModel(outputs)
+        small.settings = {o: self.settings[o] for o in outputs}
+        return small
 
     @staticmethod
     def _cycles(times):
@@ -111,7 +128,7 @@ class SarimaxModel:
                        enforce_stationarity=True, enforce_invertibility=True)
 
     def fit(self, data):
-        for output in OUTPUTS:
+        for output in self.outputs:
             values = data[output].to_numpy(dtype=float)
             middle, size = np.nanmean(values), np.nanstd(values) or 1.0
             with warnings.catch_warnings():
@@ -154,6 +171,9 @@ class LstmModel:
     INPUTS = ["aqi", "pm2_5", "om_pm2_5", "pm10", "temperature", "humidity",
               "precipitation", "is_rain", "pressure", "cloud_cover", "uv_index",
               "wind_speed", "wind_u", "wind_v", "hour_sin", "hour_cos"]
+
+    def only(self, outputs):
+        return self                     # one network makes all the forecasts
 
     def _windows(self, data):
         """Positions of the hours that have 48 complete hours behind them."""
@@ -230,6 +250,9 @@ class LstmModel:
 class BaselineModel:
     """The simple guess: tomorrow will be the same as now."""
 
+    def only(self, outputs):
+        return self
+
     def fit(self, data):
         return self
 
@@ -237,7 +260,14 @@ class BaselineModel:
         return data[OUTPUTS].dropna()
 
 
+def new_model(name, outputs=OUTPUTS):
+    return {"Baseline": lambda: BaselineModel(),
+            "SARIMAX": lambda: SarimaxModel(outputs),
+            "Ridge": lambda: ClassicModel("Ridge", outputs),
+            "Random Forest": lambda: ClassicModel("Random Forest", outputs),
+            "LSTM": lambda: LstmModel()}[name]()
+
+
 def all_models():
-    return {"Baseline": BaselineModel(), "SARIMAX": SarimaxModel(),
-            "Ridge": ClassicModel("Ridge"), "Random Forest": ClassicModel("Random Forest"),
-            "LSTM": LstmModel()}
+    return {name: new_model(name)
+            for name in ("Baseline", "SARIMAX", "Ridge", "Random Forest", "LSTM")}

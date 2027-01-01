@@ -1,0 +1,32 @@
+name: Daily training
+
+on:
+  schedule:
+    - cron: "37 21 * * *"     # every day at 2:37 AM in Karachi
+  workflow_dispatch:          # manual runs, and later the Drift Agent
+
+permissions:
+  contents: read
+
+concurrency:
+  group: training-pipeline
+  cancel-in-progress: false
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-train.txt
+      # The smaller version of PyTorch, without graphics card support
+      - run: pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements-train.txt
+      - name: Train, compare and save the models
+        run: python train.py
+        env:
+          HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
