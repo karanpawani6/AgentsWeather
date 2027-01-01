@@ -54,11 +54,18 @@ live = get_live_observations()
 
 print("4. Saving to Hopsworks")
 feature_store = connect()
-save_table(feature_store, "weather_raw", "Raw hourly weather and pollution, Karachi", raw)
+# The features matter most, so they are saved first and must succeed
 features = save_table(feature_store, "weather_features",
                       "Hourly features and 24 hour ahead targets, Karachi", table)
-save_table(feature_store, "live_observations",
-           "Live OpenWeather and University of Karachi station readings", live)
+for name, description, rows in (
+        ("weather_raw", "Raw hourly weather and pollution, Karachi", raw),
+        ("live_observations",
+         "Live OpenWeather and University of Karachi station readings", live)):
+    try:
+        save_table(feature_store, name, description, rows)
+    except Exception as error:
+        # The next run sends the last 8 days of raw data again
+        print(f"WARNING: {name} was not saved in this run: {type(error).__name__}")
 
 if backfill:
     print("5. Reading it back to check")

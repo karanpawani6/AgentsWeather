@@ -1,0 +1,3 @@
+-r requirements-train.txt
+langgraph==1.3.6
+groq==1.7.0
