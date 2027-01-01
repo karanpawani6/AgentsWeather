@@ -164,6 +164,14 @@ def report_needed(state):
     return "drift"
 
 
+def feels(celsius):
+    """A fixed word for each temperature, so that the AI does not choose it."""
+    for limit, word in ((12, "cold"), (18, "cool"), (25, "mild"), (32, "warm"), (38, "hot")):
+        if celsius < limit:
+            return word
+    return "very hot"
+
+
 def report_facts(state):
     table = state["forecast"]
     facts = {"city": "Karachi", "from": clock(table.index.min()), "until": clock(table.index.max())}
@@ -176,6 +184,9 @@ def report_facts(state):
             facts[name] = {"lowest": round(float(values.min()), digits),
                            "highest": round(float(values.max()), digits),
                            "highest at": clock(values.idxmax())}
+    low, high = table["temperature"].min(), table["temperature"].max()
+    if pd.notna(low):
+        facts["how it feels"] = f"{feels(low)} at the coolest time, {feels(high)} at the warmest time"
     if "is_rain" in table:
         facts["highest chance of rain in %"] = round(100 * float(table["is_rain"].max()))
     if {"wind_u", "wind_v"} <= set(table):
@@ -217,7 +228,8 @@ def report_agent(state):
         "Write one clear news-style report of 120 to 180 words about the next 24 hours. "
         "Start with what matters most to people, then cover air quality, temperature, humidity, "
         "rain, UV and wind. Use simple English. Use only numbers and times from the JSON, and "
-        "write numbers as digits. Do not invent causes, places or quotes.\n"
+        "write numbers as digits. For temperature, use only the words given in 'how it feels'. "
+        "The headline must agree with the facts. Do not invent causes, places or quotes.\n"
         'Answer only with JSON: {"headline": "...", "report": "..."}'), check)
     headline, body = result or backup_report(facts)
     row = {"report_id": str(state["run_id"]), "time": state["now"], "run_id": state["run_id"],
