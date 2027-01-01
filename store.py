@@ -1,5 +1,6 @@
 """Connects to Hopsworks and saves tables there."""
 import os
+import threading
 import time
 
 import hopsworks
@@ -10,23 +11,58 @@ load_dotenv()
 
 PROJECT = "AQI_weather_Agents"
 VERSION = 1
-MAX_WAIT_MINUTES = 6
+MAX_WAIT_MINUTES = 5
+
+
+def with_limit(seconds, work):
+    """Run work(), but give up if it does not finish in time.
+
+    It runs in a side thread, because a call that never answers cannot be
+    interrupted from inside.
+    """
+    box = {}
+
+    def run():
+        try:
+            box["result"] = work()
+        except BaseException as error:
+            box["error"] = error
+
+    helper = threading.Thread(target=run, daemon=True)
+    helper.start()
+    helper.join(seconds)
+    if helper.is_alive():
+        raise TimeoutError(f"no answer from Hopsworks in {seconds} seconds")
+    if "error" in box:
+        raise box["error"]
+    return box["result"]
 
 
 def wait_for_job(job, name):
     """Wait for the Hopsworks save job, but never for longer than the limit."""
     started = time.time()
-    time.sleep(5)                           # give the new job time to appear
+    newest = None
     while time.time() - started < MAX_WAIT_MINUTES * 60:
-        runs = job.get_executions()         # newest first
-        if runs and runs[0].success is True:
-            return
-        if runs and runs[0].success is False:
-            raise RuntimeError(f"the save job ended with {runs[0].final_status}")
         time.sleep(10)
+        try:
+            runs = with_limit(30, job.get_executions)         # newest first
+        except Exception as error:
+            print(f"   Could not check the save job: {type(error).__name__}", flush=True)
+            continue
+        newest = runs[0] if runs else None
+        if newest and newest.success is True:
+            return
+        if newest and newest.success is False:
+            raise RuntimeError(f"the save job ended with {newest.final_status}")
     # The rows are already uploaded, so the next save job will store them
-    print(f"WARNING: the save job of {name} is still not done after "
-          f"{MAX_WAIT_MINUTES} minutes, so we stop waiting")
+    print(f"WARNING: the save job of {name} did not finish in {MAX_WAIT_MINUTES} minutes",
+          flush=True)
+    if newest:
+        try:
+            with_limit(30, newest.stop)
+            print("   The stuck job was stopped", flush=True)
+        except Exception as error:
+            print(f"   It could not be stopped: {type(error).__name__}", flush=True)
 
 
 def insert_with_retry(group, name, table, wait=True, tries=3):
@@ -36,7 +72,7 @@ def insert_with_retry(group, name, table, wait=True, tries=3):
     """
     for attempt in range(1, tries + 1):
         try:
-            job, _ = group.insert(table, wait=False)
+            job, _ = with_limit(180, lambda: group.insert(table, wait=False))
             if wait and job is not None:
                 wait_for_job(job, name)
             print(f"Sent {len(table)} rows to {name}", flush=True)
