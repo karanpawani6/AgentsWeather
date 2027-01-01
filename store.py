@@ -10,6 +10,23 @@ load_dotenv()
 
 PROJECT = "AQI_weather_Agents"
 VERSION = 1
+MAX_WAIT_MINUTES = 6
+
+
+def wait_for_job(job, name):
+    """Wait for the Hopsworks save job, but never for longer than the limit."""
+    started = time.time()
+    time.sleep(5)                           # give the new job time to appear
+    while time.time() - started < MAX_WAIT_MINUTES * 60:
+        runs = job.get_executions()         # newest first
+        if runs and runs[0].success is True:
+            return
+        if runs and runs[0].success is False:
+            raise RuntimeError(f"the save job ended with {runs[0].final_status}")
+        time.sleep(10)
+    # The rows are already uploaded, so the next save job will store them
+    print(f"WARNING: the save job of {name} is still not done after "
+          f"{MAX_WAIT_MINUTES} minutes, so we stop waiting")
 
 
 def insert_with_retry(group, name, table, wait=True, tries=3):
@@ -19,11 +36,14 @@ def insert_with_retry(group, name, table, wait=True, tries=3):
     """
     for attempt in range(1, tries + 1):
         try:
-            group.insert(table, wait=wait)
-            print(f"Saved {len(table)} rows to {name}")
+            job, _ = group.insert(table, wait=False)
+            if wait and job is not None:
+                wait_for_job(job, name)
+            print(f"Sent {len(table)} rows to {name}", flush=True)
             return
         except Exception as error:
-            print(f"Saving {name} failed, try {attempt} of {tries}: {type(error).__name__}")
+            print(f"Saving {name} failed, try {attempt} of {tries}: "
+                  f"{type(error).__name__}: {str(error)[:200]}", flush=True)
             if attempt == tries:
                 raise
             time.sleep(45 * attempt)

@@ -29,7 +29,8 @@ jobs:
       - run: pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -r requirements-agents.txt
       - name: Run the feature pipeline
-        run: python feature_pipeline.py
+        timeout-minutes: 25       # stop if it gets stuck
+        run: python -u feature_pipeline.py
         env:
           OPENWEATHER_API_KEY: ${{ secrets.OPENWEATHER_API_KEY }}
           AQICN_TOKEN: ${{ secrets.AQICN_TOKEN }}
@@ -37,7 +38,8 @@ jobs:
           OPENAQ_API_KEY: ${{ secrets.OPENAQ_API_KEY }}
       - name: Run the four agents
         if: ${{ !cancelled() }}   # forecast even if saving new data failed
-        run: python agents.py
+        timeout-minutes: 20       # stop if it gets stuck
+        run: python -u agents.py
         env:
           HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
